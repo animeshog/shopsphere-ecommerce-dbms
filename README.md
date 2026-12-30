@@ -37,7 +37,7 @@ From a terminal, open the project’s `backend` folder:
 cd backend
 ```
 
-Copy `.env.example` to `.env`, then set the MySQL username and password you created above. Keep `.env` local; do not upload it.
+Copy `.env.example` to `.env`, then set the MySQL username and password you created above and choose a local admin password. Keep `.env` local; do not upload it.
 
 Example:
 
@@ -48,6 +48,8 @@ DB_USER=shopsphere_app
 DB_PASSWORD=your_password
 DB_NAME=ecommerce_db
 PORT=3001
+ADMIN_ID=admin123
+ADMIN_PASSWORD=your_local_admin_password
 ```
 
 Install the Node.js packages and start the application:

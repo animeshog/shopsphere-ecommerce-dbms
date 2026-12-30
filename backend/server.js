@@ -6,10 +6,15 @@ const app = express();
 app.use(express.json({ limit: '100kb' }));
 app.use('/vendor/bootstrap', express.static(path.join(__dirname, 'node_modules', 'bootstrap', 'dist')));
 app.use('/vendor/bootstrap-icons', express.static(path.join(__dirname, 'node_modules', 'bootstrap-icons', 'font')));
+const { router: authRouter, requireAuth } = require('./routes/auth');
+app.use('/api/auth', authRouter);
+app.use('/api', requireAuth);
 app.use('/api/customers', require('./routes/customers'));
 app.use('/api/products', require('./routes/products'));
 app.use('/api/categories', require('./routes/categories'));
 app.use('/api/orders', require('./routes/orders'));
+app.use('/api/payments', require('./routes/payments'));
+app.use('/api/reviews', require('./routes/reviews'));
 app.use('/api/dashboard', require('./routes/dashboard'));
 app.use('/api/queries', require('./routes/queries'));
 

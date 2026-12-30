@@ -1,11 +1,12 @@
-const state = { page: 'dashboard', records: [], categories: [], customers: [], products: [], demos: [], labCategory: 'DDL', editing: null, searchTimer: null, searchRequest: 0, tableColumns: {} };
-const titles = { dashboard: 'Dashboard', customers: 'Customers', products: 'Products', categories: 'Categories', orders: 'Orders', laboratory: 'SQL Laboratory', explorer: 'Query Explorer' };
+const state = { page: 'dashboard', records: [], categories: [], customers: [], products: [], orders: [], demos: [], labCategory: 'DDL', editing: null, searchTimer: null, searchRequest: 0, tableColumns: {} };
+const titles = { dashboard: 'Dashboard', customers: 'Customers', products: 'Products', categories: 'Categories', orders: 'Orders', payments: 'Payments', reviews: 'Reviews', laboratory: 'SQL Laboratory', explorer: 'Query Explorer', erd: 'ER Diagram' };
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(value) || 0);
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
 async function api(url, options = {}) {
   const response = await fetch(url, {
     ...options,
+    credentials: 'same-origin',
     headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers }
   });
   if (response.status === 204) return null;
@@ -49,9 +50,10 @@ async function showPage(page) {
   document.querySelectorAll('.nav-link').forEach((button) => button.classList.toggle('active', button.dataset.page === page));
   document.getElementById('sidebar').classList.remove('open');
   if (page === 'dashboard') await loadDashboard();
-  if (['customers', 'products', 'categories', 'orders'].includes(page)) await loadTable(page);
+  if (['customers', 'products', 'categories', 'orders', 'payments', 'reviews'].includes(page)) await loadTable(page);
   if (page === 'laboratory') await loadLaboratory();
   if (page === 'explorer') renderExplorer();
+  if (page === 'erd') renderErDiagram();
 }
 
 async function loadDashboard() {
@@ -141,6 +143,37 @@ const configs = {
       { key: 'order_status', label: 'Status', render: (v) => statusBadge(v) }
     ],
     fields: []
+  },
+  payments: {
+    title: 'Payments', description: 'Manage one payment record per order.', endpoint: '/api/payments',
+    columns: [
+      { key: 'order_id', label: 'Order', render: (v) => `<span class="strong-cell">#${escapeHtml(v)}</span>` },
+      { key: 'customer_name', label: 'Customer', strong: true }, { key: 'payment_date', label: 'Payment date' },
+      { key: 'payment_method', label: 'Method' }, { key: 'amount', label: 'Amount', render: (v) => escapeHtml(money(v)) },
+      { key: 'payment_status', label: 'Status', render: (v) => statusBadge(v) }
+    ],
+    fields: [
+      { name: 'order_id', label: 'Order', type: 'orders', required: true, immutable: true },
+      { name: 'payment_date', label: 'Payment date', type: 'date', required: true },
+      { name: 'payment_method', label: 'Payment method', required: true },
+      { name: 'payment_status', label: 'Payment status', type: 'payment-status', required: true },
+      { name: 'amount', label: 'Amount (₹)', type: 'number', min: 0, step: '.01', required: true }
+    ]
+  },
+  reviews: {
+    title: 'Reviews', description: 'Manage customer reviews and product ratings.', endpoint: '/api/reviews',
+    columns: [
+      { key: 'customer_name', label: 'Customer', strong: true }, { key: 'product_name', label: 'Product', strong: true },
+      { key: 'rating', label: 'Rating', render: (v) => `${escapeHtml(v)} / 5` },
+      { key: 'review_text', label: 'Review' }, { key: 'review_date', label: 'Review date' }
+    ],
+    fields: [
+      { name: 'customer_id', label: 'Customer', type: 'customers', required: true, immutable: true },
+      { name: 'product_id', label: 'Product', type: 'products', required: true, immutable: true },
+      { name: 'rating', label: 'Rating (1–5)', type: 'number', min: 1, max: 5, step: '1', required: true },
+      { name: 'review_text', label: 'Review', type: 'textarea' },
+      { name: 'review_date', label: 'Review date', type: 'date', required: true }
+    ]
   }
 };
 
@@ -151,6 +184,10 @@ async function loadTable(page) {
   try {
     if (page === 'products') state.categories = await api('/api/categories');
     if (page === 'orders') {
+      [state.customers, state.products] = await Promise.all([api('/api/customers'), api('/api/products')]);
+    }
+    if (page === 'payments') state.orders = await api('/api/orders');
+    if (page === 'reviews') {
       [state.customers, state.products] = await Promise.all([api('/api/customers'), api('/api/products')]);
     }
     state.records = await api(config.endpoint);
@@ -166,12 +203,20 @@ function renderTablePage(page, query = '') {
   const records = [...state.records];
   const filtered = records.filter((row) => Object.values(row).some((value) => String(value ?? '').toLowerCase().includes(query.toLowerCase())));
   const columns = [...config.columns, { key: '_actions', label: 'Actions', render: (_value, row) => {
-    const id = page === 'orders' ? row.order_id : row[`${page === 'customers' ? 'customer' : page === 'products' ? 'product' : 'category'}_id`];
+    const id = getRecordId(page, row);
     return `<div class="row-actions">${page === 'orders' ? `<button class="icon-button" data-action="status" data-id="${escapeHtml(id)}" aria-label="Update status" title="Update status"><i class="bi bi-pencil"></i></button>` : `<button class="icon-button" data-action="edit" data-id="${escapeHtml(id)}" aria-label="Edit" title="Edit"><i class="bi bi-pencil"></i></button>`}<button class="icon-button danger" data-action="delete" data-id="${escapeHtml(id)}" aria-label="Delete" title="Delete"><i class="bi bi-trash3"></i></button></div>`;
   } }];
   state.tableColumns[page] = columns;
   const content = tableMarkup(columns, filtered, 'No matching records.');
-  root.innerHTML = `<div class="table-panel"><div class="table-toolbar"><div><h2>${config.title}</h2><p>${config.description} <span class="ms-1">· ${records.length} total</span></p></div><div class="toolbar-actions"><input class="form-control search-input" id="table-search-${page}" data-table-search type="search" placeholder="Search ${config.title.toLowerCase()}…" aria-label="Search ${config.title.toLowerCase()}">${page === 'orders' ? '<button class="btn btn-primary text-nowrap" data-action="create-order"><i class="bi bi-plus-lg me-1"></i> New order</button>' : `<button class="btn btn-primary text-nowrap" data-action="create"><i class="bi bi-plus-lg me-1"></i> Add ${page === 'categories' ? 'category' : page.slice(0, -1)}</button>`}</div></div>${content}</div>`;
+  const noAvailablePaymentOrders = page === 'payments' &&
+    (!state.orders.length || state.orders.every((order) => records.some((payment) => String(payment.order_id) === String(order.order_id))));
+  const paymentNote = noAvailablePaymentOrders
+    ? `<span class="payment-availability">${state.orders.length ? 'Every order already has a payment.' : 'Create an order before adding a payment.'}</span>`
+    : '';
+  const createAction = page === 'orders'
+    ? '<button class="btn btn-primary text-nowrap" data-action="create-order"><i class="bi bi-plus-lg me-1"></i> New order</button>'
+    : `<button class="btn btn-primary text-nowrap" data-action="create" ${noAvailablePaymentOrders ? 'disabled' : ''}>${page === 'payments' ? '<i class="bi bi-plus-lg me-1"></i> Add payment' : `<i class="bi bi-plus-lg me-1"></i> Add ${page === 'categories' ? 'category' : page.slice(0, -1)}`}</button>`;
+  root.innerHTML = `<div class="table-panel"><div class="table-toolbar"><div><h2>${config.title}</h2><p>${config.description} <span class="ms-1">· ${records.length} total</span></p>${paymentNote}</div><div class="toolbar-actions"><input class="form-control search-input" id="table-search-${page}" data-table-search type="search" placeholder="Search ${config.title.toLowerCase()}…" aria-label="Search ${config.title.toLowerCase()}">${createAction}</div></div>${content}</div>`;
   const search = root.querySelector('[data-table-search]');
   search.addEventListener('input', () => {
     applyTableSearch(page, search.value);
@@ -191,19 +236,42 @@ function applyTableSearch(page, query, exactId = null) {
 function inputMarkup(field, value = '') {
   const id = `field-${field.name}`;
   const required = field.required ? 'required' : '';
+  if (field.type === 'orders') {
+    const paidOrders = new Set(state.records.map((payment) => String(payment.order_id)));
+    const availableOrders = state.orders.filter((order) => String(order.order_id) === String(value) || !paidOrders.has(String(order.order_id)));
+    return `<label class="form-label" for="${id}">${field.label}</label><select class="form-select mb-3" id="${id}" name="${field.name}" ${required}><option value="">Choose order</option>${availableOrders.map((order) => `<option value="${order.order_id}" ${String(order.order_id) === String(value) ? 'selected' : ''}>#${order.order_id} — ${escapeHtml(order.customer_name)} (${escapeHtml(money(order.total_amount))})</option>`).join('')}</select>`;
+  }
+  if (field.type === 'customers' || field.type === 'products') {
+    const options = field.type === 'customers' ? state.customers : state.products;
+    const idField = field.type === 'customers' ? 'customer_id' : 'product_id';
+    const labelField = field.type === 'customers' ? 'name' : 'product_name';
+    return `<label class="form-label" for="${id}">${field.label}</label><select class="form-select mb-3" id="${id}" name="${field.name}" ${required}><option value="">Choose ${field.type === 'customers' ? 'customer' : 'product'}</option>${options.map((option) => `<option value="${option[idField]}" ${String(option[idField]) === String(value) ? 'selected' : ''}>${escapeHtml(option[labelField])}</option>`).join('')}</select>`;
+  }
+  if (field.type === 'payment-status') {
+    return `<label class="form-label" for="${id}">${field.label}</label><select class="form-select mb-3" id="${id}" name="${field.name}" ${required}>${['Pending', 'Paid', 'Failed', 'Refunded'].map((status) => `<option ${String(value || 'Pending') === status ? 'selected' : ''}>${status}</option>`).join('')}</select>`;
+  }
   if (field.type === 'categories') {
     return `<label class="form-label" for="${id}">${field.label}</label><select class="form-select mb-3" id="${id}" name="${field.name}" ${required}><option value="">Choose category</option>${state.categories.map((cat) => `<option value="${cat.category_id}" ${String(cat.category_id) === String(value) ? 'selected' : ''}>${escapeHtml(cat.category_name)}</option>`).join('')}</select>`;
   }
   if (field.type === 'textarea') return `<label class="form-label" for="${id}">${field.label}</label><textarea class="form-control mb-3" id="${id}" name="${field.name}" rows="3">${escapeHtml(value)}</textarea>`;
-  return `<label class="form-label" for="${id}">${field.label}</label><input class="form-control mb-3" id="${id}" name="${field.name}" type="${field.type || 'text'}" value="${escapeHtml(value)}" ${field.min !== undefined ? `min="${field.min}"` : ''} ${field.step ? `step="${field.step}"` : ''} ${required}>`;
+  return `<label class="form-label" for="${id}">${field.label}</label><input class="form-control mb-3" id="${id}" name="${field.name}" type="${field.type || 'text'}" value="${escapeHtml(value)}" ${field.min !== undefined ? `min="${field.min}"` : ''} ${field.max !== undefined ? `max="${field.max}"` : ''} ${field.step ? `step="${field.step}"` : ''} ${required}>`;
+}
+
+function getRecordId(page, record) {
+  if (page === 'reviews') return `${record.customer_id}/${record.product_id}`;
+  if (page === 'payments' || page === 'orders') return record.order_id;
+  const prefix = { customers: 'customer', products: 'product', categories: 'category' }[page];
+  return record[`${prefix}_id`];
 }
 
 function openRecordModal(page, record = null) {
   const config = configs[page];
-  state.editing = record ? { page, id: record[`${page === 'customers' ? 'customer' : page === 'products' ? 'product' : 'category'}_id`], record } : { page, id: null, record: null };
+  state.editing = record ? { page, id: getRecordId(page, record), record } : { page, id: null, record: null };
   document.getElementById('record-modal-title').textContent = `${record ? 'Edit' : 'Add'} ${page === 'categories' ? 'category' : page.slice(0, -1)}`;
   document.getElementById('record-submit').textContent = record ? 'Save changes' : 'Create record';
-  document.getElementById('record-form-fields').innerHTML = config.fields.map((field) => inputMarkup(field, record?.[field.name] ?? '')).join('');
+  document.getElementById('record-form-fields').innerHTML = config.fields
+    .filter((field) => !record || !field.immutable)
+    .map((field) => inputMarkup(field, record?.[field.name] ?? '')).join('');
   bootstrap.Modal.getOrCreateInstance(document.getElementById('record-modal')).show();
 }
 
@@ -258,6 +326,8 @@ async function submitRecord(event) {
       showNotice('Order created successfully.');
     } else {
       if (page === 'products') { values.price = Number(values.price); values.stock = Number(values.stock); values.category_id = Number(values.category_id); }
+      if (page === 'payments') values.amount = Number(values.amount);
+      if (page === 'reviews') values.rating = Number(values.rating);
       const endpoint = `${configs[page].endpoint}${id ? `/${id}` : ''}`;
       await api(endpoint, { method: id ? 'PUT' : 'POST', body: JSON.stringify(values) });
       showNotice(`${configs[page].title.slice(0, -1)} ${id ? 'updated' : 'created'} successfully.`);
@@ -331,6 +401,38 @@ function renderExplorer() {
   </div>`;
 }
 
+function renderErDiagram() {
+  const tables = [
+    { name: 'Customers', kind: 'Strong entity', icon: 'bi-people', fields: [['customer_id', 'PK'], ['name', ''], ['email', 'UK'], ['phone', ''], ['city', ''], ['created_at', '']] },
+    { name: 'Categories', kind: 'Strong entity', icon: 'bi-collection', fields: [['category_id', 'PK'], ['category_name', 'UK'], ['description', '']] },
+    { name: 'Products', kind: 'Strong entity', icon: 'bi-box-seam', fields: [['product_id', 'PK'], ['product_name', ''], ['price', ''], ['stock', ''], ['category_id', 'FK']] },
+    { name: 'Orders', kind: 'Strong entity', icon: 'bi-receipt', fields: [['order_id', 'PK'], ['customer_id', 'FK'], ['order_date', ''], ['total_amount', ''], ['order_status', '']] },
+    { name: 'Order_Items', kind: 'Associative / weak table', icon: 'bi-list-check', fields: [['order_id', 'PK, FK'], ['product_id', 'PK, FK'], ['quantity', ''], ['price', '']] },
+    { name: 'Payments', kind: 'Weak entity', icon: 'bi-credit-card', fields: [['order_id', 'PK, FK'], ['payment_date', ''], ['payment_method', ''], ['payment_status', ''], ['amount', '']] },
+    { name: 'Reviews', kind: 'Associative / weak table', icon: 'bi-star', fields: [['customer_id', 'PK, FK'], ['product_id', 'PK, FK'], ['rating', ''], ['review_text', ''], ['review_date', '']] }
+  ];
+  const relationships = [
+    ['Customers', '1 : N', 'places', 'Orders', 'Orders.customer_id → Customers.customer_id'],
+    ['Categories', '1 : N', 'contains', 'Products', 'Products.category_id → Categories.category_id'],
+    ['Orders', 'M : N', 'CONTAINS via Order_Items', 'Products', 'Order_Items stores quantity and price; composite PK (order_id, product_id)'],
+    ['Orders', '1 : 0..1', 'has payment', 'Payments', 'Payments.order_id is both PK and FK'],
+    ['Customers', 'M : N', 'REVIEWS via Reviews', 'Products', 'Reviews has composite PK (customer_id, product_id)']
+  ];
+  const cards = tables.map((table) => `<article class="er-table-card">
+    <header class="er-table-header"><span class="er-table-icon"><i class="bi ${table.icon}"></i></span><div><h3>${table.name}</h3><span>${table.kind}</span></div></header>
+    <ul class="er-field-list">${table.fields.map(([field, key]) => `<li><code>${field}</code>${key ? `<span class="er-key-badge">${key}</span>` : ''}</li>`).join('')}</ul>
+  </article>`).join('');
+  const links = relationships.map(([left, cardinality, name, right, detail]) => `<article class="er-relation-card">
+    <div class="er-relation-endpoint">${left}</div><div class="er-relation-connector"><span class="er-cardinality">${cardinality}</span><span class="er-relation-line"></span><span class="er-relation-name">${name}</span><span class="er-relation-line"></span><i class="bi bi-arrow-right"></i></div><div class="er-relation-endpoint">${right}</div>
+    <p>${detail}</p>
+  </article>`).join('');
+  document.getElementById('page-erd').innerHTML = `<section class="er-intro panel">
+      <div class="er-intro-icon"><i class="bi bi-diagram-3"></i></div><div><h2>ShopSphere relational model</h2><p>Seven core tables mapped from the ER design. PK = primary key, FK = foreign key, UK = unique key.</p></div>
+    </section>
+    <section class="er-section"><div class="er-section-heading"><div><h2>Tables and attributes</h2><p>Primary keys identify rows; foreign keys connect related tables.</p></div><div class="er-legend"><span><i class="er-legend-dot strong"></i>Strong entity</span><span><i class="er-legend-dot weak"></i>Weak / associative</span></div></div><div class="er-schema-grid">${cards}</div></section>
+    <section class="er-section"><div class="er-section-heading"><div><h2>Relationships and cardinality</h2><p>Associative tables resolve the many-to-many relationships.</p></div></div><div class="er-relations-grid">${links}</div></section>`;
+}
+
 document.addEventListener('click', async (event) => {
   const searchResult = event.target.closest('[data-search-result]');
   if (searchResult) {
@@ -350,7 +452,7 @@ document.addEventListener('click', async (event) => {
   const page = state.page;
   if (action.dataset.action === 'create') openRecordModal(page);
   if (action.dataset.action === 'create-order') openOrderModal();
-  if (action.dataset.action === 'edit') openRecordModal(page, state.records.find((row) => String(row[`${page === 'customers' ? 'customer' : page === 'products' ? 'product' : 'category'}_id`]) === action.dataset.id));
+  if (action.dataset.action === 'edit') openRecordModal(page, state.records.find((row) => String(getRecordId(page, row)) === action.dataset.id));
   if (action.dataset.action === 'delete') await deleteRecord(page, action.dataset.id);
   if (action.dataset.action === 'status') editOrderStatus(state.records.find((row) => String(row.order_id) === action.dataset.id));
   if (action.dataset.action === 'lab-category') { state.labCategory = action.dataset.category; renderLaboratory(); }
@@ -413,10 +515,57 @@ document.addEventListener('click', async (event) => {
 document.getElementById('record-form').addEventListener('submit', submitRecord);
 document.getElementById('menu-toggle').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('open'));
 document.getElementById('today-label').textContent = new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(new Date());
-api('/api/health').then(() => {
-  document.getElementById('db-state').textContent = 'Connected';
-  document.querySelector('.db-dot').classList.add('connected');
-}).catch(() => {
-  document.getElementById('db-state').textContent = 'Unavailable';
+
+function showLogin(error = '') {
+  document.getElementById('app-shell').classList.add('d-none');
+  document.getElementById('login-screen').classList.remove('d-none');
+  const message = document.getElementById('login-error');
+  message.textContent = error;
+  message.classList.toggle('d-none', !error);
+}
+
+async function showApplication() {
+  document.getElementById('login-screen').classList.add('d-none');
+  document.getElementById('app-shell').classList.remove('d-none');
+  try {
+    await api('/api/health');
+    document.getElementById('db-state').textContent = 'Connected';
+    document.querySelector('.db-dot').classList.add('connected');
+  } catch {
+    document.getElementById('db-state').textContent = 'Unavailable';
+    document.querySelector('.db-dot').classList.remove('connected');
+  }
+  await showPage('dashboard');
+}
+
+document.getElementById('login-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const formElement = event.currentTarget;
+  if (!formElement.reportValidity()) return;
+  const submitButton = document.getElementById('login-submit');
+  submitButton.disabled = true;
+  try {
+    const form = new FormData(formElement);
+    await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ id: form.get('id'), password: form.get('password') })
+    });
+    formElement.reset();
+    await showApplication();
+  } catch (error) {
+    showLogin(error.message);
+  } finally {
+    submitButton.disabled = false;
+  }
 });
-showPage('dashboard');
+
+document.getElementById('logout-button').addEventListener('click', async () => {
+  try {
+    await api('/api/auth/logout', { method: 'POST' });
+    showLogin();
+  } catch (error) {
+    showNotice(error.message, 'error');
+  }
+});
+
+api('/api/auth/session').then(showApplication).catch(() => showLogin());

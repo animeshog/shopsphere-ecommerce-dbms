@@ -9,7 +9,23 @@
   <link href="/styles.css" rel="stylesheet">
 </head>
 <body>
-  <div class="app-shell">
+  <main class="login-screen d-none" id="login-screen">
+    <section class="login-card">
+      <a class="brand login-brand" href="#" aria-label="ShopSphere"><span class="brand-mark"><i class="bi bi-bag-check-fill"></i></span><span>ShopSphere</span></a>
+      <div class="topbar-eyebrow">E-COMMERCE MANAGEMENT</div>
+      <h1>Welcome back</h1>
+      <p class="login-caption">Sign in to continue to the admin dashboard.</p>
+      <form id="login-form">
+        <label class="form-label" for="login-id">Admin ID</label>
+        <input class="form-control mb-3" id="login-id" name="id" type="text" autocomplete="username" required>
+        <label class="form-label" for="login-password">Password</label>
+        <input class="form-control mb-3" id="login-password" name="password" type="password" autocomplete="current-password" required>
+        <div class="login-error d-none" id="login-error" role="alert"></div>
+        <button class="btn btn-primary w-100 mt-2" id="login-submit" type="submit">Sign in</button>
+      </form>
+    </section>
+  </main>
+  <div class="app-shell d-none" id="app-shell">
     <aside class="sidebar" id="sidebar">
       <a class="brand" href="#" data-page="dashboard"><span class="brand-mark"><i class="bi bi-bag-check-fill"></i></span><span>ShopSphere</span></a>
       <div class="sidebar-label">WORKSPACE</div>
@@ -20,9 +36,12 @@
         <button class="nav-link" data-page="products"><i class="bi bi-box-seam"></i> Products</button>
         <button class="nav-link" data-page="categories"><i class="bi bi-collection"></i> Categories</button>
         <button class="nav-link" data-page="orders"><i class="bi bi-receipt"></i> Orders</button>
+        <button class="nav-link" data-page="payments"><i class="bi bi-credit-card"></i> Payments</button>
+        <button class="nav-link" data-page="reviews"><i class="bi bi-star"></i> Reviews</button>
         <div class="sidebar-label nav-section-label">DATABASE</div>
         <button class="nav-link" data-page="laboratory"><i class="bi bi-terminal"></i> SQL Laboratory</button>
         <button class="nav-link" data-page="explorer"><i class="bi bi-search"></i> Query Explorer</button>
+        <button class="nav-link" data-page="erd"><i class="bi bi-diagram-3"></i> ER Diagram</button>
       </nav>
       <div class="sidebar-footer"><span class="db-dot"></span><span>MySQL database</span><small id="db-state">Connecting</small></div>
     </aside>
@@ -31,7 +50,7 @@
       <header class="topbar">
         <button class="btn menu-toggle d-lg-none" id="menu-toggle" aria-label="Toggle navigation"><i class="bi bi-list"></i></button>
         <div><div class="topbar-eyebrow">E-COMMERCE MANAGEMENT</div><h1 id="page-title">Dashboard</h1></div>
-        <div class="topbar-right"><span class="today-label" id="today-label"></span><span class="avatar">A</span></div>
+        <div class="topbar-right"><span class="today-label" id="today-label"></span><span class="avatar">A</span><button class="btn btn-light btn-sm" id="logout-button" type="button">Sign out</button></div>
       </header>
       <div id="notice-area" aria-live="polite"></div>
       <section id="page-dashboard" class="page-section"></section>
@@ -39,8 +58,11 @@
       <section id="page-products" class="page-section d-none"></section>
       <section id="page-categories" class="page-section d-none"></section>
       <section id="page-orders" class="page-section d-none"></section>
+      <section id="page-payments" class="page-section d-none"></section>
+      <section id="page-reviews" class="page-section d-none"></section>
       <section id="page-laboratory" class="page-section d-none"></section>
       <section id="page-explorer" class="page-section d-none"></section>
+      <section id="page-erd" class="page-section d-none"></section>
       <footer class="page-footer">ShopSphere <span>·</span> MCA DBMS project <span>·</span> Connected to MySQL</footer>
     </main>
   </div>
